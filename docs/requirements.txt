@@ -1,0 +1,4 @@
+flask>=3.0
+pypdf>=3.0
+gTTS>=2.5
+pydub>=0.25        # optionnel — ajustement de vitesse

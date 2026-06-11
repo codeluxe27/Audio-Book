@@ -1,0 +1,906 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF → Audiobook</title>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+        *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+        :root {
+            --ink:       #1a1a2e;
+            --ink-2:     #5c5c7a;
+            --ink-3:     #9898b0;
+            --surface:   #ffffff;
+            --bg:        #f4f4f8;
+            --border:    #e2e2ea;
+            --accent:    #6152e8;
+            --accent-h:  #4e3ed6;
+            --accent-bg: #eeecfd;
+            --success:   #16a34a;
+            --success-bg:#dcfce7;
+            --error:     #dc2626;
+            --error-bg:  #fee2e2;
+            --pdf-red:   #e03636;
+        }
+
+        html, body {
+            height: 100%;
+            overflow: hidden; /* no scroll at all */
+            font-family: 'DM Sans', sans-serif;
+            background: var(--bg);
+            color: var(--ink);
+        }
+
+        /* ── Layout shell ── */
+        .shell {
+            height: 100vh;
+            display: grid;
+            grid-template-columns: 260px 1fr;
+        }
+
+        /* ── Left sidebar ── */
+        .sidebar {
+            background: var(--surface);
+            border-right: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            padding: 24px 20px;
+            gap: 24px;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .brand-icon {
+            width: 36px;
+            height: 36px;
+            background: var(--accent);
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        .brand-icon svg { width: 18px; height: 18px; color: #fff; }
+
+        .brand-name {
+            font-size: 1rem;
+            font-weight: 600;
+            color: var(--ink);
+            letter-spacing: -0.3px;
+        }
+
+        .brand-tag {
+            font-size: 0.7rem;
+            color: var(--ink-3);
+            font-family: 'DM Mono', monospace;
+            margin-top: 1px;
+        }
+
+        /* Drop zone */
+        .drop-zone {
+            flex: 1;
+            border: 2px dashed var(--border);
+            border-radius: 14px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            cursor: pointer;
+            transition: border-color .2s, background .2s;
+            text-align: center;
+            padding: 20px;
+            position: relative;
+        }
+
+        .drop-zone:hover, .drop-zone.over {
+            border-color: var(--accent);
+            background: var(--accent-bg);
+        }
+
+        .drop-zone.has-file {
+            border-style: solid;
+            border-color: var(--accent);
+            background: var(--accent-bg);
+        }
+
+        .drop-icon {
+            width: 44px;
+            height: 44px;
+            background: var(--bg);
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .drop-zone.has-file .drop-icon { background: var(--accent); }
+        .drop-zone.has-file .drop-icon svg { color: #fff; }
+        .drop-icon svg { width: 22px; height: 22px; color: var(--ink-3); transition: color .2s; }
+        .drop-zone:hover .drop-icon { background: var(--accent); }
+        .drop-zone:hover .drop-icon svg { color: #fff; }
+
+        .drop-label { font-size: .8rem; font-weight: 600; color: var(--ink-2); }
+        .drop-sub   { font-size: .72rem; color: var(--ink-3); }
+
+        .file-chip {
+            display: none;
+            align-items: center;
+            gap: 8px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 7px 10px;
+            width: 100%;
+            max-width: 100%;
+        }
+
+        .drop-zone.has-file .file-chip { display: flex; }
+        .drop-zone.has-file .drop-label,
+        .drop-zone.has-file .drop-sub  { display: none; }
+
+        .pdf-badge {
+            background: var(--pdf-red);
+            color: #fff;
+            font-family: 'DM Mono', monospace;
+            font-size: .6rem;
+            font-weight: 500;
+            padding: 2px 6px;
+            border-radius: 4px;
+            flex-shrink: 0;
+        }
+
+        .chip-name {
+            font-size: .75rem;
+            font-weight: 500;
+            color: var(--ink);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            flex: 1;
+        }
+
+        .chip-size { font-size: .7rem; color: var(--ink-3); flex-shrink: 0; }
+
+        .remove-btn {
+            background: none;
+            border: none;
+            cursor: pointer;
+            color: var(--ink-3);
+            display: flex;
+            padding: 2px;
+            border-radius: 4px;
+            transition: color .2s, background .2s;
+        }
+
+        .remove-btn:hover { color: var(--error); background: var(--error-bg); }
+        .remove-btn svg { width: 13px; height: 13px; }
+
+        #fileInput { display: none; }
+
+        /* ── Options (sidebar bottom) ── */
+        .options { display: flex; flex-direction: column; gap: 12px; }
+
+        .opt-row {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .opt-label {
+            font-size: .7rem;
+            font-weight: 600;
+            color: var(--ink-3);
+            text-transform: uppercase;
+            letter-spacing: .6px;
+        }
+
+        select {
+            width: 100%;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            color: var(--ink);
+            padding: 8px 10px;
+            border-radius: 8px;
+            font-size: .82rem;
+            cursor: pointer;
+            font-family: inherit;
+            transition: border-color .2s;
+        }
+
+        select:focus { outline: none; border-color: var(--accent); }
+
+        .slider-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        input[type="range"] {
+            flex: 1;
+            -webkit-appearance: none;
+            height: 4px;
+            border-radius: 4px;
+            background: var(--border);
+            cursor: pointer;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 16px;
+            height: 16px;
+            background: var(--accent);
+            border-radius: 50%;
+            cursor: pointer;
+            box-shadow: 0 0 0 3px rgba(97,82,232,.15);
+        }
+
+        .speed-val {
+            font-family: 'DM Mono', monospace;
+            font-size: .78rem;
+            color: var(--accent);
+            font-weight: 500;
+            min-width: 34px;
+            text-align: right;
+        }
+
+        /* ── Convert button ── */
+        .convert-btn {
+            width: 100%;
+            padding: 11px;
+            background: var(--accent);
+            border: none;
+            border-radius: 10px;
+            color: #fff;
+            font-size: .88rem;
+            font-weight: 600;
+            cursor: pointer;
+            font-family: inherit;
+            transition: background .2s, transform .1s, box-shadow .2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .convert-btn:hover:not(:disabled) {
+            background: var(--accent-h);
+            box-shadow: 0 4px 16px rgba(97,82,232,.3);
+        }
+
+        .convert-btn:active:not(:disabled) { transform: scale(.98); }
+
+        .convert-btn:disabled { opacity: .5; cursor: not-allowed; }
+
+        .spinner {
+            display: none;
+            width: 15px;
+            height: 15px;
+            border: 2px solid rgba(255,255,255,.3);
+            border-top-color: #fff;
+            border-radius: 50%;
+            animation: spin .7s linear infinite;
+        }
+
+        .convert-btn.loading .spinner { display: block; }
+        .convert-btn.loading .btn-label { display: none; }
+
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* ── Right panel ── */
+        .panel {
+            display: flex;
+            flex-direction: column;
+            padding: 28px 32px;
+            gap: 16px;
+            overflow: hidden;
+        }
+
+        .panel-header {
+            display: flex;
+            align-items: baseline;
+            gap: 10px;
+        }
+
+        .panel-title {
+            font-size: 1.1rem;
+            font-weight: 600;
+            letter-spacing: -.3px;
+        }
+
+        .panel-sub {
+            font-size: .82rem;
+            color: var(--ink-3);
+        }
+
+        /* Status card */
+        .status-card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            padding: 32px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        /* Idle state */
+        .idle-illustration {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .doc-block {
+            width: 48px;
+            height: 60px;
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'DM Mono', monospace;
+            font-size: .65rem;
+            font-weight: 500;
+        }
+
+        .doc-pdf {
+            background: #fff0f0;
+            border: 1.5px solid #fbc5c5;
+            color: var(--pdf-red);
+        }
+
+        .doc-mp3 {
+            background: #f0f0ff;
+            border: 1.5px solid #c5c3fb;
+            color: var(--accent);
+        }
+
+        .arrow-glyph {
+            color: var(--ink-3);
+            font-size: 1.2rem;
+        }
+
+        .idle-msg {
+            font-size: .9rem;
+            color: var(--ink-2);
+            font-weight: 500;
+        }
+
+        .idle-hint { font-size: .78rem; color: var(--ink-3); }
+
+        /* Progress state */
+        .progress-wrap {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            gap: 14px;
+            width: 100%;
+            max-width: 340px;
+        }
+
+        .progress-wrap.active { display: flex; }
+
+        .progress-anim {
+            width: 54px;
+            height: 54px;
+            border-radius: 50%;
+            border: 3px solid var(--border);
+            border-top-color: var(--accent);
+            animation: spin .9s linear infinite;
+        }
+
+        .progress-label {
+            font-size: .85rem;
+            font-weight: 500;
+            color: var(--ink-2);
+            text-align: center;
+        }
+
+        .progress-bar-bg {
+            width: 100%;
+            height: 6px;
+            background: var(--border);
+            border-radius: 99px;
+            overflow: hidden;
+        }
+
+        .progress-bar-fill {
+            height: 100%;
+            background: linear-gradient(90deg, var(--accent), #9b8ef5);
+            border-radius: 99px;
+            width: 0%;
+            transition: width .4s ease;
+        }
+
+        .progress-pct {
+            font-family: 'DM Mono', monospace;
+            font-size: .75rem;
+            color: var(--ink-3);
+        }
+
+        /* Result state */
+        .result-wrap {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            gap: 14px;
+            width: 100%;
+            max-width: 380px;
+        }
+
+        .result-wrap.active { display: flex; }
+
+        .check-circle {
+            width: 52px;
+            height: 52px;
+            background: var(--success-bg);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .check-circle svg { width: 26px; height: 26px; color: var(--success); }
+
+        .result-title { font-size: .95rem; font-weight: 600; }
+
+        .result-sub { font-size: .8rem; color: var(--ink-3); }
+
+        audio {
+            width: 100%;
+            border-radius: 8px;
+            accent-color: var(--accent);
+        }
+
+        .result-actions {
+            display: flex;
+            gap: 10px;
+            width: 100%;
+        }
+
+        .dl-btn {
+            flex: 1;
+            padding: 9px;
+            background: var(--success-bg);
+            border: 1px solid #86efac;
+            border-radius: 9px;
+            color: var(--success);
+            font-size: .82rem;
+            font-weight: 600;
+            font-family: inherit;
+            cursor: pointer;
+            text-decoration: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            transition: background .2s;
+        }
+
+        .dl-btn:hover { background: #bbf7d0; }
+        .dl-btn svg { width: 15px; height: 15px; }
+
+        .new-btn {
+            padding: 9px 16px;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 9px;
+            color: var(--ink-2);
+            font-size: .82rem;
+            font-weight: 500;
+            font-family: inherit;
+            cursor: pointer;
+            transition: background .2s, color .2s;
+        }
+
+        .new-btn:hover { background: var(--border); color: var(--ink); }
+
+        /* Error state */
+        .error-wrap {
+            display: none;
+            align-items: center;
+            gap: 8px;
+            background: var(--error-bg);
+            border: 1px solid #fca5a5;
+            border-radius: 10px;
+            padding: 11px 14px;
+            width: 100%;
+        }
+
+        .error-wrap.active { display: flex; }
+        .error-wrap svg { width: 16px; height: 16px; color: var(--error); flex-shrink: 0; }
+        .error-text { font-size: .8rem; color: var(--error); }
+
+        /* Info row bottom */
+        .info-row {
+            display: flex;
+            gap: 8px;
+        }
+
+        .info-chip {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 8px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            flex: 1;
+        }
+
+        .info-chip-label { font-size: .68rem; color: var(--ink-3); text-transform: uppercase; letter-spacing: .5px; }
+        .info-chip-val   { font-size: .82rem; font-weight: 600; color: var(--ink); font-family: 'DM Mono', monospace; }
+
+        /* Responsive – allow scroll on small screens */
+        @media (max-width: 640px) {
+            html, body { overflow: auto; }
+            .shell { grid-template-columns: 1fr; height: auto; }
+            .panel { padding: 20px; }
+            .status-card { min-height: 260px; }
+        }
+    </style>
+</head>
+<body>
+<div class="shell">
+
+    <!-- ── Sidebar ── -->
+    <aside class="sidebar">
+
+        <div class="brand">
+            <div class="brand-icon">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                          d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"/>
+                </svg>
+            </div>
+            <div>
+                <div class="brand-name">PDF Audiobook</div>
+                <div class="brand-tag">v2.0 · Flask + TTS</div>
+            </div>
+        </div>
+
+        <!-- Drop zone -->
+        <div class="drop-zone" id="dropZone">
+            <div class="drop-icon">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                          d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+                </svg>
+            </div>
+            <div class="drop-label">Déposez votre PDF</div>
+            <div class="drop-sub">ou cliquez · max 50 MB</div>
+
+            <div class="file-chip" id="fileChip">
+                <span class="pdf-badge">PDF</span>
+                <span class="chip-name" id="chipName">—</span>
+                <span class="chip-size" id="chipSize"></span>
+                <button class="remove-btn" id="removeBtn" title="Retirer">
+                    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
+
+            <input type="file" id="fileInput" accept=".pdf">
+        </div>
+
+        <!-- Options -->
+        <div class="options">
+            <div class="opt-row">
+                <span class="opt-label">Langue</span>
+                <select id="language">
+                    <option value="fr">Français</option>
+                    <option value="en">English</option>
+                    <option value="es">Español</option>
+                    <option value="de">Deutsch</option>
+                    <option value="it">Italiano</option>
+                </select>
+            </div>
+            <div class="opt-row">
+                <span class="opt-label">Voix</span>
+                <select id="voice">
+                    <option value="female">Féminine</option>
+                    <option value="male">Masculine</option>
+                </select>
+            </div>
+            <div class="opt-row">
+                <span class="opt-label">Vitesse</span>
+                <div class="slider-row">
+                    <input type="range" id="speed" min="0.5" max="2" step="0.1" value="1.0">
+                    <span class="speed-val" id="speedVal">1.0×</span>
+                </div>
+            </div>
+        </div>
+
+        <button class="convert-btn" id="convertBtn" disabled>
+            <div class="spinner"></div>
+            <span class="btn-label">
+                <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24"
+                     style="display:inline;vertical-align:middle;margin-right:5px">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                          d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/>
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                          d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                </svg>
+                Convertir en MP3
+            </span>
+        </button>
+
+    </aside>
+
+    <!-- ── Right panel ── -->
+    <main class="panel">
+
+        <div class="panel-header">
+            <span class="panel-title">Aperçu</span>
+            <span class="panel-sub">Le résultat apparaîtra ici</span>
+        </div>
+
+        <!-- Status card -->
+        <div class="status-card" id="statusCard">
+
+            <!-- Idle -->
+            <div class="idle-illustration" id="idleState">
+                <div class="doc-block doc-pdf">PDF</div>
+                <span class="arrow-glyph">→</span>
+                <div class="doc-block doc-mp3">MP3</div>
+            </div>
+            <div class="idle-msg" id="idleMsg">Importez un PDF pour démarrer</div>
+            <div class="idle-hint">Glissez-déposez ou cliquez sur la zone à gauche</div>
+
+            <!-- Progress -->
+            <div class="progress-wrap" id="progressWrap">
+                <div class="progress-anim"></div>
+                <div class="progress-label" id="progressLabel">Conversion en cours…</div>
+                <div class="progress-bar-bg">
+                    <div class="progress-bar-fill" id="progressFill"></div>
+                </div>
+                <div class="progress-pct" id="progressPct">0 %</div>
+            </div>
+
+            <!-- Result -->
+            <div class="result-wrap" id="resultWrap">
+                <div class="check-circle">
+                    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/>
+                    </svg>
+                </div>
+                <div class="result-title">Conversion terminée !</div>
+                <div class="result-sub">Écoutez ou téléchargez votre audiobook</div>
+                <audio id="audioPlayer" controls></audio>
+                <div class="result-actions">
+                    <a class="dl-btn" id="downloadBtn" href="#" download>
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                  d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                        </svg>
+                        Télécharger
+                    </a>
+                    <button class="new-btn" id="newBtn">Nouveau</button>
+                </div>
+            </div>
+
+            <!-- Error (inside card) -->
+            <div class="error-wrap" id="errorWrap">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                          d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                </svg>
+                <span class="error-text" id="errorText">Une erreur est survenue</span>
+            </div>
+
+        </div>
+
+        <!-- Info chips -->
+        <div class="info-row">
+            <div class="info-chip">
+                <span class="info-chip-label">Moteur</span>
+                <span class="info-chip-val">gTTS</span>
+            </div>
+            <div class="info-chip">
+                <span class="info-chip-label">Format</span>
+                <span class="info-chip-val">MP3</span>
+            </div>
+            <div class="info-chip">
+                <span class="info-chip-label">Taille max</span>
+                <span class="info-chip-val">50 MB</span>
+            </div>
+            <div class="info-chip">
+                <span class="info-chip-label">Backend</span>
+                <span class="info-chip-val">Flask</span>
+            </div>
+        </div>
+
+    </main>
+</div>
+
+<script>
+const dropZone   = document.getElementById('dropZone');
+const fileInput  = document.getElementById('fileInput');
+const fileChip   = document.getElementById('fileChip');
+const chipName   = document.getElementById('chipName');
+const chipSize   = document.getElementById('chipSize');
+const removeBtn  = document.getElementById('removeBtn');
+const convertBtn = document.getElementById('convertBtn');
+const speed      = document.getElementById('speed');
+const speedVal   = document.getElementById('speedVal');
+
+const idleState    = document.getElementById('idleState');
+const idleMsg      = document.getElementById('idleMsg');
+const progressWrap = document.getElementById('progressWrap');
+const progressFill = document.getElementById('progressFill');
+const progressLabel= document.getElementById('progressLabel');
+const progressPct  = document.getElementById('progressPct');
+const resultWrap   = document.getElementById('resultWrap');
+const errorWrap    = document.getElementById('errorWrap');
+const errorText    = document.getElementById('errorText');
+const audioPlayer  = document.getElementById('audioPlayer');
+const downloadBtn  = document.getElementById('downloadBtn');
+const newBtn       = document.getElementById('newBtn');
+
+let currentFile = null;
+
+// Slider
+speed.addEventListener('input', () => {
+    speedVal.textContent = parseFloat(speed.value).toFixed(1) + '×';
+});
+
+// Drop zone click
+dropZone.addEventListener('click', (e) => {
+    if (e.target.closest('.remove-btn')) return;
+    fileInput.click();
+});
+
+// Drag
+dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('over'));
+dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('over');
+    if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+});
+
+fileInput.addEventListener('change', () => {
+    if (fileInput.files.length) handleFile(fileInput.files[0]);
+});
+
+function handleFile(file) {
+    if (!file.name.endsWith('.pdf') && file.type !== 'application/pdf') {
+        return showError('Veuillez sélectionner un fichier PDF valide.');
+    }
+    if (file.size > 50 * 1024 * 1024) {
+        return showError('Le fichier dépasse la limite de 50 MB.');
+    }
+    currentFile = file;
+    chipName.textContent = file.name;
+    chipSize.textContent = fmtSize(file.size);
+    dropZone.classList.add('has-file');
+    convertBtn.disabled = false;
+    hideError();
+    // Update idle message
+    idleMsg.textContent = `« ${file.name} » prêt à convertir`;
+}
+
+removeBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    reset();
+});
+
+function reset() {
+    currentFile = null;
+    fileInput.value = '';
+    dropZone.classList.remove('has-file');
+    convertBtn.disabled = true;
+    hideError();
+    showIdle('Importez un PDF pour démarrer');
+    resultWrap.classList.remove('active');
+    progressWrap.classList.remove('active');
+    idleState.style.display = '';
+    idleMsg.textContent = 'Importez un PDF pour démarrer';
+}
+
+// Convert
+convertBtn.addEventListener('click', async () => {
+    if (!currentFile) return;
+
+    convertBtn.classList.add('loading');
+    convertBtn.disabled = true;
+    hideError();
+
+    // Show progress
+    idleState.style.display = 'none';
+    idleMsg.style.display = 'none';
+    document.querySelector('.idle-hint').style.display = 'none';
+    resultWrap.classList.remove('active');
+    progressWrap.classList.add('active');
+
+    let pct = 0;
+    const interval = setInterval(() => {
+        pct = Math.min(pct + Math.random() * 12, 88);
+        setProgress(pct, 'Conversion en cours…');
+    }, 700);
+
+    const fd = new FormData();
+    fd.append('pdf', currentFile);
+    fd.append('language', document.getElementById('language').value);
+    fd.append('voice', document.getElementById('voice').value);
+    fd.append('speed', speed.value);
+
+    try {
+        const res = await fetch('/convert', { method: 'POST', body: fd });
+        clearInterval(interval);
+
+        if (!res.ok) {
+            const d = await res.json();
+            throw new Error(d.error || 'Erreur serveur');
+        }
+
+        const d = await res.json();
+        setProgress(100, 'Terminé !');
+
+        setTimeout(() => {
+            progressWrap.classList.remove('active');
+            resultWrap.classList.add('active');
+            const base = "{{ url_for('static', filename='') }}";
+            audioPlayer.src = base + d.audio_url;
+            downloadBtn.href = base + d.audio_url;
+            downloadBtn.download = d.filename || 'audiobook.mp3';
+            convertBtn.classList.remove('loading');
+            convertBtn.disabled = false;
+        }, 400);
+
+    } catch (err) {
+        clearInterval(interval);
+        progressWrap.classList.remove('active');
+        idleState.style.display = '';
+        idleMsg.style.display = '';
+        document.querySelector('.idle-hint').style.display = '';
+        showError(err.message);
+        convertBtn.classList.remove('loading');
+        convertBtn.disabled = false;
+    }
+});
+
+newBtn.addEventListener('click', reset);
+
+function setProgress(p, label) {
+    progressFill.style.width = p + '%';
+    progressPct.textContent = Math.round(p) + ' %';
+    progressLabel.textContent = label;
+}
+
+function showError(msg) {
+    errorText.textContent = msg;
+    errorWrap.classList.add('active');
+}
+
+function hideError() { errorWrap.classList.remove('active'); }
+
+function showIdle(msg) {
+    idleState.style.display = '';
+    idleMsg.style.display = '';
+    document.querySelector('.idle-hint').style.display = '';
+    idleMsg.textContent = msg;
+}
+
+function fmtSize(b) {
+    if (!b) return '0 B';
+    const u = ['B','KB','MB','GB'];
+    const i = Math.floor(Math.log(b) / Math.log(1024));
+    return (b / Math.pow(1024, i)).toFixed(1) + ' ' + u[i];
+}
+</script>
+</body>
+</html>
